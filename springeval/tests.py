@@ -4,6 +4,10 @@ import numpy as np
 from django.test import TestCase
 from django.utils import timezone
 
+from springeval.management.commands.check_file_delete import (
+    reference_date_for_upload,
+    upload_exceeds_retention,
+)
 from springeval.management.commands.evaluation import compute_disp2_robust_errors
 from springeval.management.robustness_eval_utils import apply_robust_sceneflow_totals
 from springeval.models import ResultEntry, SpringUser
@@ -187,3 +191,49 @@ class RobustnessLimitTests(TestCase):
         reasons = self.user.get_robustness_reasons(entry)
         self.assertFalse(self.user.can_add_robustness(entry))
         self.assertTrue(any("not verified" in r for r in reasons))
+
+
+class UploadRetentionTests(TestCase):
+    def setUp(self):
+        self.user = SpringUser.objects.create_user(
+            email="retention@test.edu",
+            university="Test University",
+            password="testpass",
+        )
+
+    def _make_entry(self, **kwargs):
+        defaults = dict(
+            name="method",
+            pub_date=timezone.now() - timedelta(days=197),
+            creator=self.user,
+            method_type="FL",
+            process_status="WAIT_PROC",
+            evaluate_robustness=True,
+            robustness_pub_date=timezone.now() - timedelta(seconds=3),
+        )
+        defaults.update(kwargs)
+        return ResultEntry.objects.create(**defaults)
+
+    def test_late_robustness_file_not_deleted_on_old_entry(self):
+        entry = self._make_entry()
+        self.assertEqual(reference_date_for_upload(entry, "robust_flow"), entry.robustness_pub_date)
+        self.assertFalse(upload_exceeds_retention(entry, "robust_flow"))
+
+    def test_standard_file_on_old_pending_entry_still_expires(self):
+        entry = self._make_entry()
+        self.assertEqual(reference_date_for_upload(entry, "flow"), entry.pub_date)
+        self.assertTrue(upload_exceeds_retention(entry, "flow"))
+
+    def test_bundled_robustness_ages_from_pub_date(self):
+        entry = self._make_entry(robustness_pub_date=None)
+        self.assertEqual(reference_date_for_upload(entry, "robust_flow"), entry.pub_date)
+        self.assertTrue(upload_exceeds_retention(entry, "robust_flow"))
+
+    def test_successful_late_robustness_kept_for_90_days(self):
+        entry = self._make_entry(
+            process_status="SUCCESS",
+            robustness_pub_date=timezone.now() - timedelta(days=10),
+        )
+        self.assertFalse(upload_exceeds_retention(entry, "robust_flow"))
+        entry.robustness_pub_date = timezone.now() - timedelta(days=91)
+        self.assertTrue(upload_exceeds_retention(entry, "robust_flow"))

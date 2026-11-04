@@ -9,6 +9,31 @@ import random
 
 UPLOAD_DIRECTORY = os.environ["SPRING_UPLOADDIR"]
 
+ROBUST_SUBMTYPES = ("robust_disp1", "robust_disp2", "robust_flow")
+SUCCESS_RETENTION = timezone.timedelta(days=90)
+PENDING_RETENTION = timezone.timedelta(days=60)
+
+
+def reference_date_for_upload(entry, submtype):
+    """Return the date used to age an upload file.
+
+    Late robustness additions keep the original ``pub_date``. Age those
+    files from ``robustness_pub_date`` so they are not deleted immediately.
+    Bundled robustness (no ``robustness_pub_date``) still ages from ``pub_date``.
+    """
+    if submtype in ROBUST_SUBMTYPES and entry.robustness_pub_date is not None:
+        return entry.robustness_pub_date
+    return entry.pub_date
+
+
+def upload_exceeds_retention(entry, submtype, now=None):
+    now = now or timezone.now()
+    age = now - reference_date_for_upload(entry, submtype)
+    if entry.process_status == "SUCCESS":
+        return age > SUCCESS_RETENTION
+    return age > PENDING_RETENTION
+
+
 class Command(BaseCommand):
     help = 'Check if uploaded hdf files should be deleted'
 
@@ -52,17 +77,9 @@ class Command(BaseCommand):
                 print("Wrong imghash!", fullpath)
                 to_delete.append(fullpath)
                 continue
-            age = timezone.now()-entry.pub_date
-            if entry.process_status == "SUCCESS":
-                threshold1 = timezone.timedelta(days=90)
-                if age > threshold1:
-                    to_delete.append(fullpath)
-                    continue
-            else:
-                threshold2 = timezone.timedelta(days=60)
-                if age > threshold2:
-                    to_delete.append(fullpath)
-                    continue
+            if upload_exceeds_retention(entry, submtype):
+                to_delete.append(fullpath)
+                continue
 
         for d in to_delete:
             print("marked for deletion:", str(d))
