@@ -3,7 +3,6 @@ from django.core.exceptions import ObjectDoesNotExist
 from springeval.management.commands.evaluation import (
     evaluate_submission_disp1,
     evaluate_submission_flow,
-    evaluate_submission_sceneflow,
     evaluate_robust_submission_disp1,
     evaluate_robust_submission_flow,
     evaluate_robust_submission_sceneflow
@@ -13,6 +12,7 @@ from springeval.management.robustness_eval_utils import (
     save_robust_sceneflow_results,
 )
 from springeval.models import ResultEntry, RobustCorruptionResult
+from memory_optimized_evaluation import evaluate_submission_sceneflow_optimized
 import os
 import traceback
 
@@ -159,7 +159,7 @@ class Command(BaseCommand):
             file_fl = full_path[:-10] + "flow.hdf5"
             entry = ResultEntry.objects.get(id=entryid)
             try:
-                results = evaluate_submission_sceneflow(file_d1, file_d2, file_fl, outputimgdir)
+                results = evaluate_submission_sceneflow_optimized(file_d1, file_d2, file_fl, outputimgdir)
             except Exception:
                 print(traceback.format_exc())
                 entry.process_status = "FAIL"
